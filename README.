@@ -1,0 +1,508 @@
+# Laba-3
+лабораторная 2
+лаба 2
+Изучение функций и стандартных средств ввода-вывода в языке Си++ (ввод-вывод в файлы)
+Вариант 17 (по таблице вариантов задание «5, 17»)
+Цель работы
+Овладеть навыками разработки программ на языке Си++, использующих ввод-вывод в файлы: освоить файловые потоки ifstream и ofstream, текстовый и двоичный режимы открытия файла, чтение и запись структур, а
+также передачу параметров через командную строку.
+Условие
+Структура «банковский вклад» с полями: название, сумма вклада, тип валюты, ставка в % годовых.
+В работе создаётся массив (вектор) вкладов размерности n, который сохраняется в файле в текстовом и двоичном режимах и читается из файла. Используются шаблон vector и класс string. Режимы приложения
+задаются параметрами командной строки: сначала чтение или запись, затем текстовый или двоичный режим, затем имя файла. Для записи в файл и чтения из файла структурной переменной используются отдельные
+функции для текстового и двоичного режимов. Необходимо сравнить размеры файлов с данными в текстовом и двоичном режимах.
+
+// Структура «банковский вклад»: название, сумма вклада, тип валюты, ставка в % годовых.
+//
+// Режимы работы задаются параметрами командной строки:
+//   write text   MyFile.txt  - запись в файл в текстовом режиме
+//   write binary MyFile.dat  - запись в файл в двоичном режиме
+//   read  text   MyFile.txt  - чтение из файла в текстовом режиме
+//   read  binary MyFile.dat  - чтение из файла в двоичном режиме
+Программа
+#include <iostream>
+#include <string>
+#include <fstream>
+#include <vector>
+#include <cstdlib>   // exit
+using namespace std;
+struct DEPOSIT   // Структура - банковский вклад
+{
+    string Name;      // название вклада
+    double Sum;       // сумма вклада
+    string Currency;  // тип валюты (например, RUB, USD, EUR)
+    double Rate;      // ставка в % годовых
+};
+
+// Вспомогательные функции
+// Удаляет символ '\r' в конце строки (если файл создан в Windows)
+void cut_cr(string& s)
+{
+    if (!s.empty() &&  s[s.size() - 1] == '\r')
+        s.erase(s.size() - 1);
+}
+// Проверяет, что в строке одни пробелы
+bool only_spaces(const string& s)
+{
+    return s.find_first_not_of(" \t\r") == string::npos;
+}
+// Размер файла в байтах (-1, если файл не открылся)
+long get_file_size(const string& file_name)
+{
+    ifstream f(file_name, ios::binary);
+    if (!f)
+        return -1;
+    f.seekg(0, ios::end);   // переходим в конец файла
+    return (long)f.tellg(); // позиция конца файла = размер
+}
+// Печатаем массив вкладов
+void print_deposits(ostream& out, const vector<DEPOSIT>& Deposits)
+{
+    streamsize old_precision = out.precision(15); // чтобы числа выводились без потери цифр
+    int i = 1;
+    for (const DEPOSIT& d : Deposits)
+    {
+        out << i << ". " << d.Name << ", sum: " << d.Sum << " " << d.Currency
+            << ", rate: " << d.Rate << "% per year" << endl;
+        i++;
+    }
+    out.precision(old_precision);
+}
+// Ввод данных с клавиатуры (с проверкой)
+// Целое число не меньше minValue
+int input_int(const string& prompt, int minValue)
+{
+    int x;
+    string rest;
+    while (true)
+    {
+        cout << prompt;
+        if (cin >> x)
+        {
+            getline(cin, rest); // пропускаем остаток строки
+            if (!only_spaces(rest))
+                cout << "Error: extra characters after the number" << endl;
+            else if (x < minValue)
+                cout << "Error: the number must be at least " << minValue << endl;
+            else
+                return x;
+        }
+        else
+        {
+            if (cin.eof())
+            {
+                cerr << "Error: input ended" << endl;
+                exit(3);
+            }
+            cin.clear();        // сбрасываем ошибку потока
+            getline(cin, rest); // пропускаем неверную строку
+            cout << "Error: please enter a number" << endl;
+        }
+    }
+}
+// Вещественное число не меньше minValue
+double input_double(const string& prompt, double minValue)
+{
+    double x;
+    string rest;
+    while (true)
+    {
+        cout << prompt;
+        if (cin >> x)
+        {
+            getline(cin, rest); // пропускаем остаток строки
+            if (!only_spaces(rest))
+                cout << "Error: extra characters after the number" << endl;
+            else if (x < minValue)
+                cout << "Error: the number must be at least " << minValue << endl;
+            else
+                return x;
+        }
+        else
+        {
+            if (cin.eof())
+            {
+                cerr << "Error: input ended" << endl;
+                exit(3);
+            }
+            cin.clear();
+            getline(cin, rest);
+            cout << "Error: please enter a number" << endl;
+        }
+    }
+}
+
+// Непустая строка (в ней могут быть пробелы)
+string input_line(const string& prompt)
+{
+    string s;
+    while (true)
+    {
+        cout
+<< prompt;
+        if (!getline(cin, s))
+        {
+            cerr << "Error: input ended" << endl;
+            exit(3);
+        }
+        cut_cr(s);
+        if (!s.empty())
+            return s;
+        cout << "Error: the string must not be empty" << endl;
+    }
+}
+// Запись и чтение одной структуры
+// Текстовый режим: название и валюта - каждое с новой строки,
+// сумма и ставка - в одной строке через пробел
+void write_deposit_text(ostream& out, const DEPOSIT& d)
+{
+    out << d.Name << endl;
+    out << d.Currency << endl;
+    out << d.Sum << ' ' << d.Rate << endl;
+}
+
+bool read_deposit_text(istream& in, DEPOSIT& d)
+{
+    getline(in, d.Name);
+    getline(in, d.Currency);
+    in >> d.Sum >> d.Rate;
+    bool ok = !in.fail();   // запоминаем результат до чтения конца строки
+    string rest;
+    getline(in, rest);      // пропускаем конец строки после чисел
+    cut_cr(d.Name);
+    cut_cr(d.Currency);
+    return ok;
+}
+// Двоичный режим: после каждой строки записываем 0 как признак её конца,
+// числа записываем так, как они лежат в памяти (по 8 байт)
+void write_deposit_binary(ostream& out, const DEPOSIT& d)
+{
+    out.write(d.Name.c_str(), d.Name.size() + 1);
+    out.write(d.Currency.c_str(), d.Currency.size() + 1);
+    out.write((const char*)&d.Sum, sizeof(d.Sum));
+    out.write((const char*)&d.Rate, sizeof(d.Rate));
+}
+bool read_deposit_binary(istream& in, DEPOSIT& d)
+{
+    getline(in, d.Name, '\0');      // читаем до символа 0
+    getline(in, d.Currency, '\0');
+    in.read((char*)&d.Sum, sizeof(d.Sum));
+    in.read((char*)&d.Rate, sizeof(d.Rate));
+    return !in.fail();
+}
+// Запись и чтение всего массива
+// Запись массива в файл. Возвращает false, если не удалось открыть файл или записать данные
+bool write_file(const string& file_name, const string& open_mode, const vector<DEPOSIT>& Deposits)
+{
+    bool text = (open_mode == "text");
+
+    ofstream fout;
+    if (text)
+        fout.open(file_name);               // текстовый режим
+    else
+        fout.open(file_name, ios::binary);  // двоичный режим
+    if (!fout)
+        return false;
+    int n = (int)Deposits.size();
+    if (text)
+    {
+        fout.precision(15);   // чтобы не терять цифры у вещественных чисел
+        fout << n << endl;    // сначала число элементов
+        for (const DEPOSIT& d : Deposits)
+            write_deposit_text(fout, d);
+    }
+    else
+    {
+        fout.write((char*)&n, sizeof(n));
+        for (const DEPOSIT& d : Deposits)
+            write_deposit_binary(fout, d);
+    }
+
+    fout.close();
+    return !fout.fail();
+}
+// Чтение массива из файла.
+// Возвращает 0 - успех, 1 - файл не открылся, 2 - данные в файле повреждены
+int read_file(const string& file_name, const string& open_mode, vector<DEPOSIT>& Deposits)
+{
+    bool text = (open_mode == "text");
+
+    ifstream fin;
+    if (text)
+        fin.open(file_name);
+    else
+        fin.open(file_name, ios::binary);
+    if (!fin)
+        return 1;
+    int n = 0;
+    if (text)
+    {
+        fin >> n;
+        if (fin.fail())
+            return 2;
+        string rest;
+        getline(fin, rest);   // пропускаем конец первой строки
+    }
+    else
+    {
+        fin.read((char*)&n, sizeof(n));
+        if (fin.fail())
+            return 2;
+    }
+    if (n < 0)
+        return 2;
+
+    Deposits.clear();
+    for (int i = 0; i < n; i++)
+    {
+        DEPOSIT d;
+        bool ok;
+        if (text)
+            ok = read_deposit_text(fin, d);
+        else
+            ok = read_deposit_binary(fin, d);
+        if (!ok)
+        {
+            Deposits.clear();
+            return 2;
+        }
+        Deposits.push_back(d);
+    }
+
+    fin.close();
+    return 0;
+}
+// Главная функция
+int main(int argc, const char*
+argv[])
+{
+    if (argc != 4)
+    {
+        cerr << "Error: use three parameters: <write|read> <text|binary> <file name>" << endl;
+        cerr << "Example: " << argv[0] << " write binary MyFile.dat" << endl;
+        return 5;
+    }
+    const string mode(argv[1]);       // режим работы (запись или чтение)
+    const string open_mode(argv[2]);  // режим открытия файла (текстовый или двоичный)
+    const string file_name(argv[3]);  // имя файла
+
+    if (mode != "write" && mode != "read")
+    {
+        cerr << "Error: the first parameter must be write or read" << endl;
+        return 5;
+    }
+    if (open_mode != "text" && open_mode != "binary")
+    {
+        cerr << "Error: the second parameter must be text or binary" << endl;
+        return 5;
+    } 
+    vector<DEPOSIT> Deposits;   // массив (вектор) вкладов
+    if (mode == "write")
+    {
+        // Ввод данных с клавиатуры
+        int n = input_int("n=", 1);
+        for (int i = 0; i < n; i++)
+        {
+            DEPOSIT d;
+            cout << "Deposit N=" << (i + 1) << endl;
+            d.Name = input_line("Name: ");
+            d.Sum = input_double("Sum: ", 0);
+            d.Currency = input_line("Currency: ");
+            d.Rate = input_double("Rate (% per year): ", 0);
+            Deposits.push_back(d);
+        }
+
+        cout << endl << "Entered data:" << endl;
+        print_deposits(cout, Deposits);
+
+        // Запись в файл
+        if (!write_file(file_name, open_mode, Deposits))
+        {
+            cerr << "Error: cannot write to the file " << file_name << endl;
+            return 1;
+        }
+        cout << "Data saved to the file " << file_name << " (" << open_mode
+             << " mode), file size: " << get_file_size(file_name) << " bytes" << endl;
+    }
+    else
+    {
+        // Чтение из файла
+        int result = read_file(file_name, open_mode, Deposits);
+        if (result == 1)
+        {
+            cout << endl << "Error, file not found" << endl;
+            return 1;
+        }
+        if (result == 2)
+        {
+            cout << endl << "Error, the data in the file is damaged "
+                 << "(maybe the wrong mode: text or binary)" << endl;
+            return 2;
+        }
+
+        cout << "Data read from the file " << file_name << " (" << open_mode
+             << " mode), file size: " << get_file_size(file_name) << " bytes:" << endl;
+        // Печать вкладов, прочитанных из файла
+        print_deposits(cout, Deposits);
+    }
+
+    return 0;
+}
+ 
+ Как устроена программа
+
+Структура. Банковский вклад описан структурой DEPOSIT с полями string Name (название), double Sum (сумма вклада), string Currency (тип валюты, например RUB, USD, EUR) и double Rate (ставка в % годовых). Массив вкладов хранится в vector<DEPOSIT>.
+
+Параметры командной строки. Функция main(int argc, const char* argv[]) проверяет, что передано ровно три параметра (argc == 4), что первый из них write или read, а второй text или binary. Иначе выводится сообщение об ошибке и программа завершается с кодом 5.
+
+Режим записи. С клавиатуры вводятся число вкладов n и данные каждого вклада. Ввод проверяется: число должно быть числом, n не меньше 1, сумма и ставка не отрицательные, строки не пустые (иначе запрос повторяется). Введённые данные печатаются на консоль, затем сохраняются в файл, после чего выводится размер файла.
+
+Режим чтения. Данные читаются из файла и печатаются на консоль вместе с размером файла. Если файл не найден, выводится Error, file not found. Если данные в файле повреждены или выбран не тот режим (текстовый вместо двоичного и наоборот), выводится сообщение об этом.
+
+Функции для структуры. Для каждого режима есть своя пара функций: write_deposit_text и read_deposit_text для текстового, write_deposit_binary и read_deposit_binary для двоичного режима. Функции write_file и read_file открывают файл в нужном режиме (ios::binary для двоичного), записывают или читают число элементов и затем элементы массива. Функция get_file_size определяет размер файла с помощью seekg и tellg.
+
+Формат текстового файла
+В первой строке число вкладов n. Далее для каждого вклада три строки: название, тип валюты, а затем сумма и ставка в одной строке через пробел. Вещественные числа записываются с точностью до 15 значащих цифр, чтобы цифры не терялись.
+Формат двоичного файла
+Что записано
+Размер
+Число вкладов n (int)
+4 байта
+Название (символы строки и завершающий 0)
+длина строки в байтах + 1
+Тип валюты (символы строки и завершающий 0)
+длина строки в байтах + 1
+Сумма вклада (double)
+8 байт
+Ставка (double)
+8 байт
+
+Последние четыре строки таблицы повторяются для каждого вклада. Строки читаются функцией getline(..., '\0'), числа функцией read.
+
+Результаты работы программы
+Приложение 1. Запись данных (ввод с клавиатуры и сохранение в файл)
+Запись в текстовом режиме (./lab2 write text MyFile.txt):
+n=3
+Deposit N=1
+Name: Накопительный
+Sum: 150000.5
+Currency: RUB
+Rate (% per year): 7.5
+Deposit N=2
+Name:
+Пенсионный
+Sum: 20000
+Currency: USD
+Rate (% per year): 2.1
+Deposit N=3
+Name: Валютный плюс
+Sum: 5000.75
+Currency: EUR
+Rate (% per year): 4.25
+
+Entered data:
+1. Накопительный, sum: 150000.5 RUB, rate: 7.5% per year
+2. Пенсионный, sum: 20000 USD, rate: 2.1% per year
+3. Валютный плюс, sum: 5000.75 EUR, rate: 4.25% per year
+Data saved to the file MyFile.txt (text mode), file size: 124 bytes
+
+Запись в двоичном режиме (./lab2 write binary MyFile.dat) с теми же данными:
+
+n=3
+Deposit N=1
+Name: Накопительный
+Sum: 150000.5
+Currency: RUB
+Rate (% per year): 7.5
+Deposit N=2
+Name: Пенсионный
+Sum: 20000
+Currency: USD
+Rate (% per year): 2.1
+Deposit N=3
+Name: Валютный плюс
+Sum: 5000.75
+Currency: EUR
+Rate (% per year): 4.25
+
+Entered data:
+1. Накопительный, sum: 150000.5 RUB, rate: 7.5% per year
+2. Пенсионный, sum: 20000 USD, rate: 2.1% per year
+3. Валютный плюс, sum: 5000.75 EUR, rate: 4.25% per year
+Data saved to the file MyFile.dat (binary mode), file size: 138 bytes
+
+Содержимое текстового файла MyFile.txt (его можно открыть в любом текстовом редакторе):
+
+3
+Накопительный
+RUB
+150000.5 7.5
+Пенсионный
+USD
+20000 2.1
+Валютный плюс
+EUR
+5000.75 4.25
+
+Двоичный файл MyFile.dat в текстовом редакторе читаться не будет: числа в нём записаны байтами, как они лежат в памяти.
+
+Приложение 2. Чтение данных из файлов
+
+Чтение из текстового файла (./lab2 read text MyFile.txt):
+
+Data read from the file MyFile.txt (text mode), file size: 124 bytes:
+1. Накопительный, sum: 150000.5 RUB, rate: 7.5% per year
+2. Пенсионный, sum: 20000 USD, rate: 2.1% per year
+3. Валютный плюс, sum: 5000.75 EUR, rate: 4.25% per year
+
+Чтение из двоичного файла (./lab2 read binary MyFile.dat):
+
+Data read from the file MyFile.dat (binary mode), file size: 138 bytes:
+1. Накопительный, sum: 150000.5 RUB, rate: 7.5% per year
+2. Пенсионный, sum: 20000 USD, rate: 2.1% per year
+3. Валютный плюс, sum: 5000.75 EUR, rate: 4.25% per year
+
+Данные, прочитанные из обоих файлов, совпадают с введёнными.
+
+Сравнение размеров файлов
+Опыт 1. Три вклада из приложения 1 (числа короткие: 150000.5, 7.5, 20000, 2.1 и так далее).
+Опыт 2. Один вклад с «длинными» числами: название Test, сумма 123456789.12345, валюта USD, ставка 12.345678901.
+
+Опыт
+Текстовый файл
+Двоичный файл
+1 (3 вклада, короткие числа)
+124 байта
+138 байт
+2 (1 вклад, длинные числа)
+40 байт
+29 байт
+
+Размеры получены в Linux. В Windows в текстовом режиме каждый перевод строки записывается как два байта (\r\n), поэтому текстовый файл будет на один байт длиннее за каждую строку (в опыте 1 на 10 байт, в опыте 2 на 4 байта).
+
+Проверка ошибочных ситуаций
+
+Ситуация
+Реакция программы
+Неверное число параметров или неверный режим (rewrite, hex)
+Сообщение об ошибке и код возврата 5
+Чтение несуществующего файла
+Error, file not found, код возврата 1
+Чтение текстового файла как двоичного и наоборот
+Сообщение, что данные в файле повреждены (возможно, выбран не тот режим), код возврата 2
+Усечённый (неполный) файл
+То же сообщение, код возврата 2
+Ввод букв, отрицательных чисел, лишних символов, пустой строки
+Сообщение об ошибке и повторный запрос
+Преждевременный конец ввода
+Сообщение Error: input ended, код возврата 3
+
+Выводы
+
+Текстовый и двоичный режимы дают одинаковый результат при чтении, но хранят данные по-разному. В текстовом файле числа записаны цифрами, как на экране, а в двоичном как байты из памяти.
+Размеры файлов отличаются только на числах. Строки занимают в обоих файлах одинаково: столько байтов, сколько в них символов, плюс один байт на разделитель (перевод строки в текстовом файле, нулевой символ в двоичном). Число int занимает в двоичном файле всегда 4 байта, а каждое число double всегда 8 байт, независимо от значения.
+Текстовый файл короче, когда числа короткие. В опыте 1 числа вроде 7.5 или 20000 занимают в тексте 3–5 байт против 8 в двоичном файле, и текстовый файл оказался короче (124 байта против 138).
+Двоичный файл короче, когда числа длинные. В опыте 2 числа занимают в тексте 15 и 12 байт против 8 в двоичном файле, и двоичный файл оказался короче (29 байт против 40). Чем больше цифр в числах, тем сильнее
+выигрывает двоичный режим.
+Достоинства и недостатки режимов. Текстовый файл можно прочитать и исправить в редакторе, и он переносим между разными компьютерами. Двоичный файл читается и пишется быстрее (нет преобразования чисел в символы и обратно), его записи при одинаковых типах имеют предсказуемый размер, но он не читается человеком и зависит от размера и представления типов на конкретной платформе. Поэтому режим чтения должен совпадать с режимом записи, иначе данные будут прочитаны неверно (программа сообщает об этом).
+
